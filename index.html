@@ -556,11 +556,26 @@
       }
       var ROOM_ADDED = loadRoomAdded();
       function allRoomFrames() {
-        return ROOM_ADDED.concat(ROOM_IMAGES.map(function (it) { return { images: [it] }; }));
+        return ROOM_ADDED.concat(ROOM_IMAGES.map(function (it) {
+          if (it && Array.isArray(it.images)) return it;
+          return { images: [it] };
+        }));
       }
+      (function dedupRoomAdded() {
+        var embedded = {};
+        ROOM_IMAGES.forEach(function (it) {
+          var imgs = (it && Array.isArray(it.images)) ? it.images : [it];
+          imgs.forEach(function (im) { if (im && im.image) embedded[im.image] = true; });
+        });
+        var kept = ROOM_ADDED.filter(function (fr) {
+          return !fr.images.every(function (im) { return embedded[im.image]; });
+        });
+        if (kept.length !== ROOM_ADDED.length) { ROOM_ADDED = kept; saveRoomAdded(); }
+      })();
       var IS_OWNER = false;
       try { IS_OWNER = new URLSearchParams(window.location.search).get("edit") === "1"; } catch (e) { IS_OWNER = false; }
       var ROOM_TITLE_STICKER = 32;
+      function isNumericTitle(t) { return /^\d+$/.test((t || "").trim()); }
       var tab = "link";
       var query = "";
       var openTitles = {};
@@ -758,7 +773,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         lightboxImageIndex = (typeof imageIndex === "number") ? imageIndex : -1;
         var cap = document.getElementById("lightbox-cap");
         if (lightboxFrameIndex >= 0) {
-          cap.innerHTML = '<img aria-hidden="true" src="' + sticker(ROOM_TITLE_STICKER) + '" alt="" />' + esc(item.title);
+          cap.innerHTML = isNumericTitle(item.title) ? "" : '<img aria-hidden="true" src="' + sticker(ROOM_TITLE_STICKER) + '" alt="" />' + esc(item.title);
         } else {
           cap.textContent = item.title;
         }
@@ -822,6 +837,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         var html = IS_OWNER ? '<section class="room-add pixel-box soft-box-lg">' +
           '<button type="button" id="room-add-btn" class="add-btn">▶ 画像を追加</button>' +
           '<button type="button" id="room-merge-btn" class="add-btn">' + (mergeMode ? 'まとめをやめる' : '枠をまとめる') + '</button>' +
+          '<button type="button" id="room-export-btn" class="add-btn">書き出す</button>' +
           '<div id="room-add-form" hidden>' +
           '<input id="room-add-title" type="text" placeholder="タイトル" maxlength="40" />' +
           '<input id="room-add-file" type="file" accept="image/*" multiple />' +
@@ -829,7 +845,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
           '<p class="room-add-note">選んだ画像は一つの枠にまとまるよ（一度に4枚まで）・追加した画像はこのブラウザだけに保存されるよ</p>' +
           '<div class="pw-btns"><button type="button" id="room-add-save">保存する</button>' +
           '<button type="button" id="room-add-cancel">やめる</button></div>' +
-          '</div></section>' : '';
+          '</div><p class="room-add-note">「書き出す」で保存した index.html をリポジトリに上げると、他の人にも画像が見えるようになるよ</p></section>' : '';
         if (IS_OWNER && mergeMode) {
           html += '<section class="room-merge-bar pixel-box soft-box-lg"><p>まとめる枠をタップしてね（' + mergeSelected.length + '枠選択中）</p><div class="pw-btns"><button type="button" id="room-merge-do">まとめる</button><button type="button" id="room-merge-cancel">やめる</button></div></section>';
         }
@@ -850,7 +866,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
               '<img class="soft-frame-img" src="' + esc(first.image) + '" alt="' + esc(first.title) + '" loading="lazy" />' +
               (sel ? '<span class="merge-check" aria-hidden="true">✓</span>' : '') +
               (n > 1 ? '<span class="frame-badge" aria-hidden="true">' + n + '枚</span>' : '') +
-              '<span class="frame-title"><img aria-hidden="true" src="' + sticker(ROOM_TITLE_STICKER) + '" alt="" /><span class="frame-title-text">' + esc(first.title) + '</span></span></button>';
+              (isNumericTitle(first.title) ? '' : '<span class="frame-title"><img aria-hidden="true" src="' + sticker(ROOM_TITLE_STICKER) + '" alt="" /><span class="frame-title-text">' + esc(first.title) + '</span></span>') + '</button>';
           });
           html += "</section>";
         }
@@ -876,7 +892,10 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
           document.getElementById("room-add-file").addEventListener("change", function () {
             var file = this.files && this.files[0];
             var title = document.getElementById("room-add-title");
-            if (file && !title.value && this.files.length === 1) title.value = file.name.replace(/\.[^.]+$/, "");
+            if (file && !title.value && this.files.length === 1) {
+              var nm = file.name.replace(/\.[^.]+$/, "");
+              if (!/^\d+$/.test(nm)) title.value = nm;
+            }
           });
           document.getElementById("room-add-cancel").addEventListener("click", function () {
             document.getElementById("room-add-form").hidden = true;
@@ -892,7 +911,42 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
           if (mergeDo) mergeDo.addEventListener("click", doMerge);
           var mergeCancel = document.getElementById("room-merge-cancel");
           if (mergeCancel) mergeCancel.addEventListener("click", function () { mergeMode = false; mergeSelected = []; renderRoom(); });
+          document.getElementById("room-export-btn").addEventListener("click", exportRoomHtml);
         }
+      }
+      function roomFramesForExport() {
+        var frames = [];
+        var seen = {};
+        function addFrame(fr) {
+          if (!fr || !fr.images || !fr.images.length) return;
+          var key = fr.images[0].image;
+          if (seen[key]) return;
+          seen[key] = true;
+          frames.push(fr);
+        }
+        ROOM_IMAGES.forEach(function (it) {
+          addFrame((it && Array.isArray(it.images)) ? it : { images: [it] });
+        });
+        ROOM_ADDED.forEach(addFrame);
+        return frames;
+      }
+      function exportRoomHtml() {
+        var frames = roomFramesForExport();
+        if (!frames.length) { showToast("お部屋に画像がないよ"); return; }
+        fetch(location.href, { cache: "no-store" }).then(function (res) { return res.text(); }).then(function (src) {
+          var start = src.indexOf("var ROOM_IMAGES = ");
+          var end = start >= 0 ? src.indexOf("\n", start) : -1;
+          if (start < 0 || end < 0) { showToast("書き出せなかったよ"); return; }
+          var next = src.slice(0, start) + "var ROOM_IMAGES = " + JSON.stringify(frames) + ";" + src.slice(end);
+          var blob = new Blob([next], { type: "text/html" });
+          var a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = "index.html";
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+          showToast("書き出したよ。リポジトリの index.html と差し替えてね");
+        }).catch(function () { showToast("書き出せなかったよ"); });
       }
       function doMerge() {
         var idxs = mergeSelected.filter(function (fi) { return fi < ROOM_ADDED.length; }).sort(function (a, b) { return a - b; });
@@ -929,9 +983,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         var done = 0;
         list.forEach(function (file, idx) {
           var name = file.name.replace(/\.[^.]+$/, "") || "画像";
-          var title = list.length === 1
-            ? (baseTitle || name)
-            : (baseTitle ? baseTitle + " " + (idx + 1) : name);
+          var title = baseTitle || name;
           var reader = new FileReader();
           reader.onload = function () {
             downscaleImage(reader.result, function (dataUrl) {
