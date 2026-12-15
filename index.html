@@ -529,6 +529,8 @@
       }
       var ROOM_ADDED = loadRoomAdded();
       function allRoomImages() { return ROOM_ADDED.concat(ROOM_IMAGES); }
+      var IS_OWNER = false;
+      try { IS_OWNER = new URLSearchParams(window.location.search).get("edit") === "1"; } catch (e) { IS_OWNER = false; }
       var tab = "link";
       var query = "";
       var openTitles = {};
@@ -723,7 +725,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         document.getElementById("lightbox-cap").textContent = item.title;
         lightbox.setAttribute("aria-label", "「" + item.title + "」の画像");
         lightboxRoomIndex = (typeof roomIndex === "number") ? roomIndex : -1;
-        document.getElementById("lightbox-delete").hidden = !(lightboxRoomIndex >= 0 && lightboxRoomIndex < ROOM_ADDED.length);
+        document.getElementById("lightbox-delete").hidden = !(IS_OWNER && lightboxRoomIndex >= 0 && lightboxRoomIndex < ROOM_ADDED.length);
         lightbox.classList.add("show");
       }
       function closeLightbox() { lightbox.classList.remove("show"); }
@@ -746,7 +748,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
       function renderRoom() {
         var el = document.getElementById("room-content");
         var imgs = allRoomImages();
-        var html = '<section class="room-add pixel-box soft-box-lg">' +
+        var html = IS_OWNER ? '<section class="room-add pixel-box soft-box-lg">' +
           '<button type="button" id="room-add-btn" class="add-btn">▶ 画像を追加</button>' +
           '<div id="room-add-form" hidden>' +
           '<input id="room-add-title" type="text" placeholder="タイトル" maxlength="40" />' +
@@ -755,7 +757,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
           '<p class="room-add-note">追加した画像はこのブラウザだけに保存されるよ</p>' +
           '<div class="pw-btns"><button type="button" id="room-add-save">保存する</button>' +
           '<button type="button" id="room-add-cancel">やめる</button></div>' +
-          '</div></section>';
+          '</div></section>' : '';
         if (imgs.length === 0) {
           html += '<section class="room-empty pixel-box soft-box-lg">' +
             '<div aria-hidden="true" class="stickers-row">' +
@@ -778,21 +780,23 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
             openLightbox(allRoomImages()[idx], idx);
           });
         });
-        document.getElementById("room-add-btn").addEventListener("click", function () {
-          var f = document.getElementById("room-add-form");
-          f.hidden = !f.hidden;
-          if (!f.hidden) document.getElementById("room-add-title").focus();
-        });
-        document.getElementById("room-add-file").addEventListener("change", function () {
-          var file = this.files && this.files[0];
-          var title = document.getElementById("room-add-title");
-          if (file && !title.value) title.value = file.name.replace(/\.[^.]+$/, "");
-        });
-        document.getElementById("room-add-cancel").addEventListener("click", function () {
-          document.getElementById("room-add-form").hidden = true;
-          document.getElementById("room-add-error").hidden = true;
-        });
-        document.getElementById("room-add-save").addEventListener("click", saveRoomImage);
+        if (IS_OWNER) {
+          document.getElementById("room-add-btn").addEventListener("click", function () {
+            var f = document.getElementById("room-add-form");
+            f.hidden = !f.hidden;
+            if (!f.hidden) document.getElementById("room-add-title").focus();
+          });
+          document.getElementById("room-add-file").addEventListener("change", function () {
+            var file = this.files && this.files[0];
+            var title = document.getElementById("room-add-title");
+            if (file && !title.value) title.value = file.name.replace(/\.[^.]+$/, "");
+          });
+          document.getElementById("room-add-cancel").addEventListener("click", function () {
+            document.getElementById("room-add-form").hidden = true;
+            document.getElementById("room-add-error").hidden = true;
+          });
+          document.getElementById("room-add-save").addEventListener("click", saveRoomImage);
+        }
       }
       function saveRoomImage() {
         var fileInput = document.getElementById("room-add-file");
