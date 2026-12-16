@@ -339,11 +339,11 @@
       .room-empty .blink{margin:16px 0 0;color:#f28bbd}
       .room-grid{margin-top:24px;display:grid;grid-template-columns:1fr 1fr;gap:12px}
       @media(min-width:640px){.room-grid{grid-template-columns:1fr 1fr 1fr}}
-      .room-grid button{display:block;position:relative;padding:6px;border:3px solid #f3cfe3;background:#fff;width:100%}
+      .room-grid button{display:block;position:relative;padding:6px;border:3px solid #f3cfe3;background:#fff;width:100%;min-width:0}
       .room-grid .frame-badge{position:absolute;top:10px;right:10px;background:rgba(255,255,255,.94);border:2px solid #f3cfe3;border-radius:999px;padding:2px 9px;font-size:12px;line-height:18px;color:#e2547a}
       .room-grid .frame-title{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:14px;line-height:20px;color:#5b4a52;text-align:left}
       .room-grid .frame-title img{width:22px;height:22px;object-fit:contain;flex-shrink:0}
-      .room-grid .frame-title-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .room-grid .frame-title-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .room-grid img{display:block;width:100%;aspect-ratio:3/4;object-fit:cover}
       .pw-overlay{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:rgba(255,235,244,.88);padding:20px}
       .pw-overlay[hidden]{display:none}
