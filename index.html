@@ -566,18 +566,27 @@
         catch (e) { return false; }
       }
       var promptDeleted = loadPromptDeleted();
-      function deletedPromptTitles() {
+      function deletedPromptKeys() {
         var set = {};
-        (PROMPTS_DELETED || []).forEach(function (t) { set[t] = true; });
-        promptDeleted.forEach(function (t) { set[t] = true; });
+        var entries = (PROMPTS_DELETED || []).concat(promptDeleted);
+        var all = PROMPTS_ADDED.concat(PROMPTS_SHARED, PROMPTS);
+        entries.forEach(function (e) {
+          if (!e) return;
+          set[e] = true;
+          all.forEach(function (p) {
+            if (p && p.title === e && p.replaces !== e) set[promptKey(p)] = true;
+          });
+        });
         return set;
       }
       function promptsDeletedForExport() {
-        var deleted = deletedPromptTitles();
+        var deleted = deletedPromptKeys();
         var handled = {};
-        PROMPTS_ADDED.concat(PROMPTS_SHARED).forEach(function (p) { if (p && p.replaces) handled[p.replaces] = true; });
-        Object.keys(handled).forEach(function (t) { delete deleted[t]; });
-        return Object.keys(deleted);
+        PROMPTS_ADDED.concat(PROMPTS_SHARED).forEach(function (p) { if (p && p.replaces) handled["t:" + p.replaces] = true; });
+        Object.keys(handled).forEach(function (k) { delete deleted[k]; });
+        var keys = {};
+        PROMPTS_ADDED.concat(PROMPTS_SHARED, PROMPTS).forEach(function (p) { if (p) keys[promptKey(p)] = true; });
+        return Object.keys(deleted).filter(function (k) { return keys[k] || k.indexOf("t:") === 0; });
       }
       var PROMPTS_ADDED_KEY = "hanahoji_prompts_v1";
       function loadPromptsAdded() {
@@ -599,22 +608,27 @@
       }
       var PROMPTS_ADDED = loadPromptsAdded();
       function promptKey(p) { return (p && p.id) ? p.id : ("t:" + (p ? p.title : "")); }
-      function replacedPromptTitles() {
+      function replacedPromptTitles(exceptId) {
         var replaced = {};
-        PROMPTS_ADDED.forEach(function (p) { if (p && p.replaces) replaced[p.replaces] = true; });
-        PROMPTS_SHARED.forEach(function (p) { if (p && p.replaces) replaced[p.replaces] = true; });
+        function collect(list) {
+          list.forEach(function (p) { if (p && p.replaces && p.id !== exceptId) replaced[p.replaces] = true; });
+        }
+        collect(PROMPTS_ADDED);
+        collect(PROMPTS_SHARED);
         return replaced;
       }
-      function isSuperseded(p, replaced) {
-        return !!replaced[p.title] && p.replaces !== p.title;
-      }
       function visiblePrompts() {
-        var replaced = replacedPromptTitles();
-        var deleted = deletedPromptTitles();
+        var deleted = deletedPromptKeys();
         var out = [];
-        PROMPTS_ADDED.forEach(function (p) { out.push(p); });
-        PROMPTS_SHARED.forEach(function (p) { if (!isSuperseded(p, replaced) && !(deleted[p.title] && !p.replaces)) out.push(p); });
-        PROMPTS.forEach(function (p) { if (!isSuperseded(p, replaced) && !deleted[p.title]) out.push(p); });
+        function include(p) {
+          if (!p) return false;
+          if (replacedPromptTitles(p.id)[p.title]) return false;
+          if (deleted[promptKey(p)]) return false;
+          return true;
+        }
+        PROMPTS_ADDED.forEach(function (p) { if (include(p)) out.push(p); });
+        PROMPTS_SHARED.forEach(function (p) { if (include(p)) out.push(p); });
+        PROMPTS.forEach(function (p) { if (include(p)) out.push(p); });
         return out;
       }
       var PROMPT_ORDER_KEY = "hanahoji_prompt_order_v1";
@@ -946,7 +960,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
                   PROMPTS_ADDED.splice(idx, 1);
                   savePromptsAdded();
                 } else {
-                  if (promptDeleted.indexOf(item.title) < 0) promptDeleted.push(item.title);
+                  if (promptDeleted.indexOf(key) < 0) promptDeleted.push(key);
                   savePromptDeleted();
                 }
                 if (promptOrder) {
@@ -1090,10 +1104,11 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         }
         function finish(image) {
           image = image || "";
-          var wasDeleted = !!deletedPromptTitles()[title];
+          var deletedSet = deletedPromptKeys();
+          var wasDeleted = !!(deletedSet["t:" + title] || deletedSet[title]);
           if (wasDeleted) {
-            var at = promptDeleted.indexOf(title);
-            if (at >= 0) { promptDeleted.splice(at, 1); savePromptDeleted(); }
+            promptDeleted = promptDeleted.filter(function (k) { return k !== "t:" + title && k !== title; });
+            savePromptDeleted();
           }
           if (editingPromptId) {
             var idx = -1;
@@ -1388,11 +1403,10 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         return frames;
       }
       function promptsForExport() {
-        var replaced = replacedPromptTitles();
         var out = [];
         var seen = {};
         var byTitle = {};
-        PROMPTS_SHARED.concat(PROMPTS_ADDED).forEach(function (it) { if (it && it.id) byTitle[it.title] = it; });
+        PROMPTS_SHARED.concat(PROMPTS_ADDED).forEach(function (it) { if (it && it.id && it.replaces) byTitle[it.title] = it; });
         function rootReplaces(it) {
           var r = it.replaces;
           var seenTitles = {};
@@ -1402,12 +1416,12 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
           }
           return r;
         }
-        var deleted = deletedPromptTitles();
+        var deleted = deletedPromptKeys();
         function add(it) {
           if (!it || !it.id) return;
           if (seen[it.id]) return;
-          if (isSuperseded(it, replaced)) return;
-          if (deleted[it.title] && !it.replaces) return;
+          if (replacedPromptTitles(it.id)[it.title]) return;
+          if (deleted[promptKey(it)]) return;
           seen[it.id] = true;
           var copy = Object.assign({}, it);
           if (copy.replaces) copy.replaces = rootReplaces(copy);
