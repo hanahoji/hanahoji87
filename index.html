@@ -274,6 +274,8 @@
       .card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
       .copy-btn { background: var(--accent); color: var(--on-accent); padding: 6px 12px; }
       .del-btn { background: #fff; color: #e2547a; padding: 6px 12px; }
+      .edit-btn { background: #fff; color: #c06a9a; padding: 6px 12px; }
+      .move-btn { background: #fff; color: #c06a9a; padding: 4px 12px; font-size: 14px; }
       .neg-label { margin: 12px 0 6px; font-size: 13px; color: #c06a9a; }
       .close-btn { margin-top: 8px; min-height: 40px; color: #c06a9a; padding: 4px 8px 4px 0; }
 
@@ -377,6 +379,11 @@
       .prompt-add .room-add-note{margin:10px 0 0;font-size:13px;line-height:20px;color:#a08a96}
       .lightbox .delete{margin-top:12px;background:#fff;color:#e2547a;border:3px solid #f3cfe3;padding:8px 20px;border-radius:999px;font-family:inherit;font-size:15px;cursor:pointer}
       .lightbox .delete[hidden]{display:none}
+      .lightbox .edit{margin-top:12px;background:#fff;color:#c06a9a;border:3px solid #f3cfe3;padding:8px 20px;border-radius:999px;font-family:inherit;cursor:pointer}
+      .lightbox .edit[hidden]{display:none}
+      .lightbox .room-edit{margin-top:12px;display:flex;flex-direction:column;gap:10px;align-items:center;width:100%}
+      .lightbox .room-edit input[type="text"]{width:100%;max-width:320px;box-sizing:border-box;padding:10px 14px;font-size:16px;border:3px solid #f3cfe3;border-radius:999px;background:#fff;color:#5b4a52;font-family:inherit;outline:none}
+      .lightbox .room-edit input[type="text"]:focus{border-color:#f28bbd}
       [hidden]{display:none !important}
     </style>
   </head>
@@ -498,6 +505,12 @@
       <p id="lightbox-count" class="count"></p>
       <button type="button" id="lightbox-close" class="pixel-btn close">✕ 閉じる</button>
       <button type="button" id="lightbox-delete" class="pixel-btn delete" hidden>この画像を消す</button>
+      <button type="button" id="lightbox-edit" class="pixel-btn edit" hidden>編集</button>
+      <div id="lightbox-edit-form" class="room-edit" hidden>
+        <input id="lightbox-edit-title" type="text" placeholder="タイトル" maxlength="40" />
+        <div class="pw-btns"><button type="button" id="lightbox-edit-save">保存する</button>
+        <button type="button" id="lightbox-edit-cancel">やめる</button></div>
+      </div>
     </div>
 
     <script>
@@ -538,6 +551,7 @@
       ];
 
       var PROMPTS_SHARED = [];
+      var PROMPTS_ORDER = [];
       var PROMPTS_ADDED_KEY = "hanahoji_prompts_v1";
       function loadPromptsAdded() {
         try {
@@ -557,8 +571,77 @@
         } catch (e) { return false; }
       }
       var PROMPTS_ADDED = loadPromptsAdded();
+      function promptKey(p) { return (p && p.id) ? p.id : ("t:" + (p ? p.title : "")); }
+      function replacedPromptTitles() {
+        var replaced = {};
+        PROMPTS_ADDED.forEach(function (p) { if (p && p.replaces) replaced[p.replaces] = true; });
+        PROMPTS_SHARED.forEach(function (p) { if (p && p.replaces) replaced[p.replaces] = true; });
+        return replaced;
+      }
+      function isSuperseded(p, replaced) {
+        return !!replaced[p.title] && p.replaces !== p.title;
+      }
+      function visiblePrompts() {
+        var replaced = replacedPromptTitles();
+        var out = [];
+        PROMPTS_ADDED.forEach(function (p) { out.push(p); });
+        PROMPTS_SHARED.forEach(function (p) { if (!isSuperseded(p, replaced)) out.push(p); });
+        PROMPTS.forEach(function (p) { if (!isSuperseded(p, replaced)) out.push(p); });
+        return out;
+      }
+      var PROMPT_ORDER_KEY = "hanahoji_prompt_order_v1";
+      function loadPromptOrder() {
+        try {
+          var raw = window.localStorage.getItem(PROMPT_ORDER_KEY);
+          var arr = raw ? JSON.parse(raw) : null;
+          return Array.isArray(arr) ? arr : null;
+        } catch (e) { return null; }
+      }
+      function savePromptOrder() {
+        try { window.localStorage.setItem(PROMPT_ORDER_KEY, JSON.stringify(promptOrder)); return true; }
+        catch (e) { return false; }
+      }
+      var promptOrder = loadPromptOrder();
       function allPrompts() {
-        return PROMPTS_ADDED.concat(PROMPTS_SHARED, PROMPTS);
+        var list = visiblePrompts();
+        var order = promptOrder && promptOrder.length ? promptOrder : (PROMPTS_ORDER && PROMPTS_ORDER.length ? PROMPTS_ORDER : null);
+        if (!order) return list;
+        var idx = {};
+        order.forEach(function (k, i) { idx[k] = i; });
+        var unlisted = [], listed = [];
+        list.forEach(function (p) {
+          if (Object.prototype.hasOwnProperty.call(idx, promptKey(p))) listed.push(p); else unlisted.push(p);
+        });
+        listed.sort(function (a, b) { return idx[promptKey(a)] - idx[promptKey(b)]; });
+        return unlisted.concat(listed);
+      }
+      var reorderMode = false;
+      function movePrompt(key, dir) {
+        var list = allPrompts();
+        var item = null;
+        list.forEach(function (p) { if (promptKey(p) === key) item = p; });
+        if (!item) return;
+        var genre = item.genre || "未分類";
+        var group = list.filter(function (p) { return (p.genre || "未分類") === genre; });
+        var idx = -1;
+        group.forEach(function (p, i) { if (promptKey(p) === key) idx = i; });
+        var j = dir === "up" ? idx - 1 : idx + 1;
+        if (idx < 0 || j < 0 || j >= group.length) return;
+        var keys = list.map(promptKey);
+        var a = keys.indexOf(promptKey(group[idx]));
+        var b = keys.indexOf(promptKey(group[j]));
+        var tmp = keys[a]; keys[a] = keys[b]; keys[b] = tmp;
+        promptOrder = keys;
+        savePromptOrder();
+        render();
+        showToast("並び替えたよ");
+      }
+      function replaceOrderKey(oldKey, newKey) {
+        var order = promptOrder && promptOrder.length ? promptOrder.slice() : allPrompts().map(promptKey);
+        var at = order.indexOf(oldKey);
+        if (at >= 0) order[at] = newKey; else order.unshift(newKey);
+        promptOrder = order;
+        savePromptOrder();
       }
       (function dedupPromptsAdded() {
         var embedded = {};
@@ -596,18 +679,33 @@
       }
       var ROOM_ADDED = loadRoomAdded();
       function allRoomFrames() {
-        return ROOM_ADDED.concat(ROOM_IMAGES.map(function (it) {
+        var overrides = {};
+        var added = [];
+        ROOM_ADDED.forEach(function (fr) {
+          if (fr && fr.replaces) overrides[fr.replaces] = fr; else added.push(fr);
+        });
+        var embedded = ROOM_IMAGES.map(function (it) {
           if (it && Array.isArray(it.images)) return it;
           return { images: [it] };
-        }));
+        }).map(function (fr) {
+          var key = fr.images[0] && fr.images[0].image;
+          return (key && overrides[key]) ? overrides[key] : fr;
+        });
+        return added.concat(embedded);
       }
       (function dedupRoomAdded() {
         var embedded = {};
+        var embeddedFrames = {};
         ROOM_IMAGES.forEach(function (it) {
-          var imgs = (it && Array.isArray(it.images)) ? it.images : [it];
-          imgs.forEach(function (im) { if (im && im.image) embedded[im.image] = true; });
+          var fr = (it && Array.isArray(it.images)) ? it : { images: [it] };
+          fr.images.forEach(function (im) { if (im && im.image) embedded[im.image] = true; });
+          if (fr.images[0] && fr.images[0].image) embeddedFrames[fr.images[0].image] = fr;
         });
         var kept = ROOM_ADDED.filter(function (fr) {
+          if (fr.replaces) {
+            var emb = embeddedFrames[fr.replaces];
+            return !(emb && JSON.stringify(emb.images) === JSON.stringify(fr.images));
+          }
           return !fr.images.every(function (im) { return embedded[im.image]; });
         });
         if (kept.length !== ROOM_ADDED.length) { ROOM_ADDED = kept; saveRoomAdded(); }
@@ -693,6 +791,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
             html += '<section class="prompt-add pixel-box soft-box-lg">' +
               '<button type="button" id="prompt-add-btn" class="add-btn">▶ プロンプトを追加</button>' +
               '<button type="button" id="prompt-export-btn" class="add-btn">書き出す</button>' +
+              '<button type="button" id="prompt-reorder-btn" class="add-btn">' + (reorderMode ? "並び替えをやめる" : "▲▼ 並び替え") + '</button>' +
               '<div id="prompt-add-form" hidden>' +
               '<input id="prompt-add-title" type="text" placeholder="タイトル" maxlength="40" />' +
               '<input id="prompt-add-genre" type="text" placeholder="ジャンル（例：キャラ）" maxlength="20" value="キャラ" />' +
@@ -724,7 +823,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
               html += '<h2 class="stage-banner"><img aria-hidden="true" class="pixel" src="' +
                 sticker(GENRE_STICKERS[gi % GENRE_STICKERS.length]) + '" alt="" /><span>' + esc(group.genre) + "</span></h2>";
               html += '<div class="cards">';
-              group.items.forEach(function (item) {
+              group.items.forEach(function (item, ii) {
                 var open = !!openTitles[item.title];
                 html += '<article class="card pixel-box" style="background:' + (CARD_COLORS[item.color] || CARD_COLORS.pink) + '">';
                 if (item.image) {
@@ -740,6 +839,12 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
                     : "") +
                   '<span class="t">' + esc(item.title) + '</span></span>' +
                   '<span aria-hidden="true" class="chev">' + (open ? "▲" : "▼") + "</span></button>";
+                if (IS_OWNER && reorderMode && !query.trim()) {
+                  html += '<div class="card-actions">';
+                  if (ii > 0) html += '<button type="button" class="pixel-btn move-btn" data-move="' + esc(promptKey(item)) + '" data-dir="up">▲ 上へ</button>';
+                  if (ii < group.items.length - 1) html += '<button type="button" class="pixel-btn move-btn" data-move="' + esc(promptKey(item)) + '" data-dir="down">▼ 下へ</button>';
+                  html += '</div>';
+                }
                 if (open) {
                   html += '<div class="detail">';
                   if (item.genre) {
@@ -748,15 +853,19 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
                   if (item.note) html += '<p class="note">' + esc(item.note) + "</p>";
                   if (item.prompt) {
                     html += '<div class="promptbox soft-prompt-box"><p>' + esc(item.prompt) + "</p></div>";
+                    html += '<div class="card-actions"><button type="button" class="pixel-btn copy-btn" data-copy="' + esc(item.title) + '">▶ コピー</button></div>';
                   }
                   if (item.negative) {
                     html += '<p class="neg-label">ネガティブ</p>';
                     html += '<div class="promptbox soft-prompt-box"><p>' + esc(item.negative) + "</p></div>";
                     html += '<div class="card-actions"><button type="button" class="pixel-btn copy-btn" data-copy-neg="' + esc(item.title) + '">ネガティブをコピー</button></div>';
                   }
-                  html += '<div class="card-actions"><button type="button" class="pixel-btn copy-btn" data-copy="' + esc(item.title) + '">▶ コピー</button></div>';
-                  if (IS_OWNER && PROMPTS_ADDED.some(function (p) { return p.id === item.id; })) {
-                    html += '<div class="card-actions"><button type="button" class="pixel-btn del-btn" data-del="' + esc(item.id) + '">消す</button></div>';
+                  if (IS_OWNER) {
+                    html += '<div class="card-actions"><button type="button" class="pixel-btn edit-btn" data-edit="' + esc(promptKey(item)) + '">編集</button>';
+                    if (PROMPTS_ADDED.some(function (p) { return p.id === item.id; })) {
+                      html += '<button type="button" class="pixel-btn del-btn" data-del="' + esc(item.id) + '">消す</button>';
+                    }
+                    html += '</div>';
                   }
                   html += '<button type="button" class="close-btn" data-toggle="' + esc(item.title) + '" aria-label="「' + esc(item.title) + '」の詳細を閉じる">閉じる ▲</button>';
                   html += "</div>";
@@ -808,6 +917,16 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
                 showToast("プロンプトを消したよ");
               });
             });
+            body.querySelectorAll("[data-move]").forEach(function (btn) {
+              btn.addEventListener("click", function () {
+                movePrompt(btn.getAttribute("data-move"), btn.getAttribute("data-dir"));
+              });
+            });
+            body.querySelectorAll("[data-edit]").forEach(function (btn) {
+              btn.addEventListener("click", function () {
+                startEditPrompt(btn.getAttribute("data-edit"));
+              });
+            });
             wirePromptAdd();
             return;
           }
@@ -821,8 +940,21 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         var addBtn = document.getElementById("prompt-add-btn");
         if (addBtn) addBtn.addEventListener("click", function () {
           var f = document.getElementById("prompt-add-form");
-          f.hidden = !f.hidden;
-          if (!f.hidden) document.getElementById("prompt-add-title").focus();
+          if (f.hidden) {
+            resetPromptEditState();
+            document.getElementById("prompt-add-title").value = "";
+            document.getElementById("prompt-add-genre").value = "キャラ";
+            document.getElementById("prompt-add-text").value = "";
+            document.getElementById("prompt-add-negative").value = "";
+            document.getElementById("prompt-add-note").value = "";
+            document.getElementById("prompt-add-file").value = "";
+            document.getElementById("prompt-add-error").hidden = true;
+            f.hidden = false;
+            document.getElementById("prompt-add-title").focus();
+          } else {
+            f.hidden = true;
+            resetPromptEditState();
+          }
         });
         var fileInput = document.getElementById("prompt-add-file");
         if (fileInput) fileInput.addEventListener("change", function () {
@@ -837,11 +969,54 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         if (cancelBtn) cancelBtn.addEventListener("click", function () {
           document.getElementById("prompt-add-form").hidden = true;
           document.getElementById("prompt-add-error").hidden = true;
+          resetPromptEditState();
         });
         var saveBtn = document.getElementById("prompt-add-save");
         if (saveBtn) saveBtn.addEventListener("click", savePrompt);
         var exportBtn = document.getElementById("prompt-export-btn");
         if (exportBtn) exportBtn.addEventListener("click", exportSiteHtml);
+        var reorderBtn = document.getElementById("prompt-reorder-btn");
+        if (reorderBtn) reorderBtn.addEventListener("click", function () {
+          reorderMode = !reorderMode;
+          render();
+        });
+      }
+      var editingPromptId = null;
+      var editingPromptReplaces = null;
+      var editingPromptKey = null;
+      var editingPromptImage = "";
+      var editingPromptColor = "pink";
+      function resetPromptEditState() {
+        editingPromptId = null;
+        editingPromptReplaces = null;
+        editingPromptKey = null;
+        editingPromptImage = "";
+        editingPromptColor = "pink";
+        var saveBtn = document.getElementById("prompt-add-save");
+        if (saveBtn) saveBtn.textContent = "保存する";
+      }
+      function startEditPrompt(key) {
+        var item = null;
+        allPrompts().forEach(function (p) { if (promptKey(p) === key) item = p; });
+        if (!item) return;
+        var isAdded = PROMPTS_ADDED.some(function (p) { return p.id === item.id; });
+        editingPromptId = isAdded ? item.id : null;
+        editingPromptReplaces = isAdded ? null : item.title;
+        editingPromptKey = promptKey(item);
+        editingPromptImage = item.image || "";
+        editingPromptColor = item.color || "pink";
+        document.getElementById("prompt-add-title").value = item.title || "";
+        document.getElementById("prompt-add-genre").value = item.genre || "キャラ";
+        document.getElementById("prompt-add-text").value = item.prompt || "";
+        document.getElementById("prompt-add-negative").value = item.negative || "";
+        document.getElementById("prompt-add-note").value = item.note || "";
+        document.getElementById("prompt-add-file").value = "";
+        document.getElementById("prompt-add-error").hidden = true;
+        document.getElementById("prompt-add-form").hidden = false;
+        var saveBtn = document.getElementById("prompt-add-save");
+        if (saveBtn) saveBtn.textContent = "更新する";
+        var sec = document.querySelector(".prompt-add");
+        if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: "start" });
       }
       function savePrompt() {
         var titleInput = document.getElementById("prompt-add-title");
@@ -861,29 +1036,61 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         var color = ["pink", "mint", "sky", "peach", "lavender", "lemon"][PROMPTS_ADDED.length % 6];
         var baseTitle = title;
         var n = 2;
-        while (allPrompts().some(function (p) { return p.title === title; })) {
+        while (allPrompts().some(function (p) {
+          if (editingPromptId && p.id === editingPromptId) return false;
+          if (editingPromptReplaces && p.title === editingPromptReplaces) return false;
+          return p.title === title;
+        })) {
           title = baseTitle + "（" + n + "）";
           n++;
         }
-        var item = { id: "p" + Date.now().toString(36) + Math.floor(Math.random() * 1000), added: true, title: title, genre: genre, color: color, note: note, negative: negative, image: "", prompt: prompt };
-        function finish(image) {
-          item.image = image || "";
-          PROMPTS_ADDED.unshift(item);
-          if (!savePromptsAdded()) {
-            PROMPTS_ADDED.shift();
-            showToast("保存できなかったよ（ブラウザの容量がいっぱいだよ）");
-            return;
-          }
+        function clearForm() {
           titleInput.value = ""; textInput.value = ""; negativeInput.value = ""; noteInput.value = ""; fileInput.value = "";
           document.getElementById("prompt-add-form").hidden = true;
+        }
+        function finish(image) {
+          image = image || "";
+          if (editingPromptId) {
+            var idx = -1;
+            PROMPTS_ADDED.forEach(function (p, i) { if (p.id === editingPromptId) idx = i; });
+            if (idx >= 0) {
+              PROMPTS_ADDED[idx].title = title;
+              PROMPTS_ADDED[idx].genre = genre;
+              PROMPTS_ADDED[idx].prompt = prompt;
+              PROMPTS_ADDED[idx].negative = negative;
+              PROMPTS_ADDED[idx].note = note;
+              PROMPTS_ADDED[idx].image = image;
+              if (!savePromptsAdded()) { showToast("保存できなかったよ（ブラウザの容量がいっぱいだよ）"); return; }
+            }
+            resetPromptEditState();
+            clearForm();
+            render();
+            showToast("プロンプトを更新したよ");
+            return;
+          }
+          if (editingPromptReplaces) {
+            var overrideItem = { id: "p" + Date.now().toString(36) + Math.floor(Math.random() * 1000), added: true, replaces: editingPromptReplaces, title: title, genre: genre, color: editingPromptColor, note: note, negative: negative, image: image, prompt: prompt };
+            replaceOrderKey(editingPromptKey, overrideItem.id);
+            PROMPTS_ADDED.unshift(overrideItem);
+            if (!savePromptsAdded()) { PROMPTS_ADDED.shift(); showToast("保存できなかったよ（ブラウザの容量がいっぱいだよ）"); return; }
+            resetPromptEditState();
+            clearForm();
+            render();
+            showToast("プロンプトを更新したよ");
+            return;
+          }
+          var newItem = { id: "p" + Date.now().toString(36) + Math.floor(Math.random() * 1000), added: true, title: title, genre: genre, color: color, note: note, negative: negative, image: image, prompt: prompt };
+          PROMPTS_ADDED.unshift(newItem);
+          if (!savePromptsAdded()) { PROMPTS_ADDED.shift(); showToast("保存できなかったよ（ブラウザの容量がいっぱいだよ）"); return; }
+          clearForm();
           render();
           showToast("プロンプトを追加したよ");
         }
         var file = fileInput.files && fileInput.files[0];
-        if (!file) { finish(""); return; }
+        if (!file) { finish(editingPromptImage); return; }
         var reader = new FileReader();
         reader.onload = function () { downscaleImage(reader.result, function (dataUrl) { finish(dataUrl); }); };
-        reader.onerror = function () { finish(""); };
+        reader.onerror = function () { finish(editingPromptImage); };
         reader.readAsDataURL(file);
       }
 
@@ -930,7 +1137,10 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         } else {
           cap.textContent = item.title;
         }
-        document.getElementById("lightbox-delete").hidden = !(IS_OWNER && lightboxFrameIndex >= 0 && lightboxFrameIndex < ROOM_ADDED.length);
+        var lbFrame = lightboxFrameIndex >= 0 ? allRoomFrames()[lightboxFrameIndex] : null;
+        document.getElementById("lightbox-delete").hidden = !(IS_OWNER && lbFrame && ROOM_ADDED.indexOf(lbFrame) >= 0 && !lbFrame.replaces);
+        document.getElementById("lightbox-edit").hidden = !(IS_OWNER && lbFrame);
+        document.getElementById("lightbox-edit-form").hidden = true;
         var inRoom = lightboxFrameIndex >= 0;
         var total = 0;
         if (inRoom) {
@@ -965,14 +1175,53 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
       }, { passive: true });
       document.getElementById("lightbox-delete").addEventListener("click", function (e) {
         e.stopPropagation();
-        if (lightboxFrameIndex < 0 || lightboxFrameIndex >= ROOM_ADDED.length) return;
-        var frame = ROOM_ADDED[lightboxFrameIndex];
+        if (lightboxFrameIndex < 0) return;
+        var frame = allRoomFrames()[lightboxFrameIndex];
+        var addedIdx = frame ? ROOM_ADDED.indexOf(frame) : -1;
+        if (addedIdx < 0 || frame.replaces) return;
         frame.images.splice(lightboxImageIndex, 1);
-        if (!frame.images.length) ROOM_ADDED.splice(lightboxFrameIndex, 1);
+        if (!frame.images.length) ROOM_ADDED.splice(addedIdx, 1);
         saveRoomAdded();
         closeLightbox();
         renderRoom();
         showToast("画像を消したよ");
+      });
+      document.getElementById("lightbox-edit").addEventListener("click", function (e) {
+        e.stopPropagation();
+        if (lightboxFrameIndex < 0) return;
+        var frame = allRoomFrames()[lightboxFrameIndex];
+        if (!frame) return;
+        var titleInput = document.getElementById("lightbox-edit-title");
+        titleInput.value = frame.images[lightboxImageIndex] ? frame.images[lightboxImageIndex].title : "";
+        document.getElementById("lightbox-edit-form").hidden = false;
+        titleInput.focus();
+      });
+      document.getElementById("lightbox-edit-form").addEventListener("click", function (e) { e.stopPropagation(); });
+      document.getElementById("lightbox-edit-cancel").addEventListener("click", function (e) {
+        e.stopPropagation();
+        document.getElementById("lightbox-edit-form").hidden = true;
+      });
+      document.getElementById("lightbox-edit-save").addEventListener("click", function (e) {
+        e.stopPropagation();
+        if (lightboxFrameIndex < 0) return;
+        var frame = allRoomFrames()[lightboxFrameIndex];
+        if (!frame) return;
+        var newTitle = document.getElementById("lightbox-edit-title").value.trim();
+        var addedIdx = ROOM_ADDED.indexOf(frame);
+        if (addedIdx >= 0) {
+          ROOM_ADDED[addedIdx].images[lightboxImageIndex].title = newTitle;
+          if (!saveRoomAdded()) { showToast("保存できなかったよ（ブラウザの容量がいっぱいだよ）"); return; }
+        } else {
+          var images = frame.images.map(function (im, i) {
+            return { title: i === lightboxImageIndex ? newTitle : im.title, image: im.image };
+          });
+          ROOM_ADDED.unshift({ replaces: frame.images[0].image, images: images });
+          if (!saveRoomAdded()) { ROOM_ADDED.shift(); showToast("保存できなかったよ（ブラウザの容量がいっぱいだよ）"); return; }
+        }
+        document.getElementById("lightbox-edit-form").hidden = true;
+        closeLightbox();
+        renderRoom();
+        showToast("タイトルを更新したよ");
       });
       document.addEventListener("keydown", function (e) {
         if (e.key === "Escape") closeLightbox();
@@ -1014,7 +1263,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
           frames.forEach(function (frame, i) {
             var first = frame.images[0];
             var n = frame.images.length;
-            var sel = mergeMode && mergeSelected.indexOf(i) >= 0;
+            var sel = mergeMode && ROOM_ADDED.indexOf(frame) >= 0 && !frame.replaces && mergeSelected.indexOf(ROOM_ADDED.indexOf(frame)) >= 0;
             html += '<button type="button" class="soft-frame' + (sel ? ' selected' : '') + '" data-room-img="' + i + '" aria-label="「' + esc(first.title) + '」を大きく見る' + (n > 1 ? '（全' + n + '枚）' : '') + '">' +
               '<img class="soft-frame-img" src="' + esc(first.image) + '" alt="' + esc(first.title) + '" loading="lazy" />' +
               (sel ? '<span class="merge-check" aria-hidden="true">✓</span>' : '') +
@@ -1027,9 +1276,11 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         el.querySelectorAll("[data-room-img]").forEach(function (btn) {
           btn.addEventListener("click", function () {
             var idx = Number(btn.getAttribute("data-room-img"));
-            if (mergeMode && idx < ROOM_ADDED.length) {
-              var at = mergeSelected.indexOf(idx);
-              if (at >= 0) mergeSelected.splice(at, 1); else mergeSelected.push(idx);
+            var mFrame = allRoomFrames()[idx];
+            var mAddedIdx = mFrame ? ROOM_ADDED.indexOf(mFrame) : -1;
+            if (mergeMode && mAddedIdx >= 0 && !mFrame.replaces) {
+              var at = mergeSelected.indexOf(mAddedIdx);
+              if (at >= 0) mergeSelected.splice(at, 1); else mergeSelected.push(mAddedIdx);
               renderRoom();
               return;
             }
@@ -1068,6 +1319,8 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         }
       }
       function roomFramesForExport() {
+        var overrides = {};
+        ROOM_ADDED.forEach(function (fr) { if (fr && fr.replaces) overrides[fr.replaces] = fr; });
         var frames = [];
         var seen = {};
         function addFrame(fr) {
@@ -1078,19 +1331,36 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
           frames.push(fr);
         }
         ROOM_IMAGES.forEach(function (it) {
-          addFrame((it && Array.isArray(it.images)) ? it : { images: [it] });
+          var fr = (it && Array.isArray(it.images)) ? it : { images: [it] };
+          var key = fr.images[0] && fr.images[0].image;
+          if (key && overrides[key]) addFrame(overrides[key]); else addFrame(fr);
         });
-        ROOM_ADDED.forEach(addFrame);
+        ROOM_ADDED.forEach(function (fr) { if (!fr.replaces) addFrame(fr); });
         return frames;
       }
       function promptsForExport() {
+        var replaced = replacedPromptTitles();
         var out = [];
         var seen = {};
+        var byTitle = {};
+        PROMPTS_SHARED.concat(PROMPTS_ADDED).forEach(function (it) { if (it && it.id) byTitle[it.title] = it; });
+        function rootReplaces(it) {
+          var r = it.replaces;
+          var seenTitles = {};
+          while (r && byTitle[r] && byTitle[r].replaces && !seenTitles[r]) {
+            seenTitles[r] = true;
+            r = byTitle[r].replaces;
+          }
+          return r;
+        }
         function add(it) {
           if (!it || !it.id) return;
           if (seen[it.id]) return;
+          if (isSuperseded(it, replaced)) return;
           seen[it.id] = true;
-          out.push(it);
+          var copy = Object.assign({}, it);
+          if (copy.replaces) copy.replaces = rootReplaces(copy);
+          out.push(copy);
         }
         PROMPTS_SHARED.forEach(add);
         PROMPTS_ADDED.forEach(add);
@@ -1105,11 +1375,14 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
       function exportSiteHtml() {
         var frames = roomFramesForExport();
         var prompts = promptsForExport();
-        if (!frames.length && !prompts.length) { showToast("お部屋に画像も追加したプロンプトもないよ"); return; }
+        if (!frames.length && !prompts.length && !(promptOrder && promptOrder.length)) { showToast("お部屋に画像も追加したプロンプトもないよ"); return; }
         fetch(location.href, { cache: "no-store" }).then(function (res) { return res.text(); }).then(function (src) {
           var next = replaceExportLine(src, "ROOM_IMAGES", JSON.stringify(frames));
           if (next === null) { showToast("書き出せなかったよ"); return; }
           next = replaceExportLine(next, "PROMPTS_SHARED", JSON.stringify(prompts));
+          if (next === null) { showToast("書き出せなかったよ"); return; }
+          var order = promptOrder && promptOrder.length ? promptOrder : (PROMPTS_ORDER && PROMPTS_ORDER.length ? PROMPTS_ORDER : []);
+          next = replaceExportLine(next, "PROMPTS_ORDER", JSON.stringify(order));
           if (next === null) { showToast("書き出せなかったよ"); return; }
           var blob = new Blob([next], { type: "text/html" });
           var a = document.createElement("a");
