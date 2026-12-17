@@ -608,22 +608,29 @@
       }
       var PROMPTS_ADDED = loadPromptsAdded();
       function promptKey(p) { return (p && p.id) ? p.id : ("t:" + (p ? p.title : "")); }
-      function replacedPromptTitles(exceptId) {
-        var replaced = {};
-        function collect(list) {
-          list.forEach(function (p) { if (p && p.replaces && p.id !== exceptId) replaced[p.replaces] = true; });
-        }
-        collect(PROMPTS_ADDED);
-        collect(PROMPTS_SHARED);
-        return replaced;
+      function promptOverrideSets() {
+        var renameReplaced = {};
+        var sameTitle = {};
+        PROMPTS_ADDED.concat(PROMPTS_SHARED).forEach(function (p) {
+          if (p && p.replaces) {
+            if (p.replaces !== p.title) renameReplaced[p.replaces] = true;
+            else sameTitle[p.title] = true;
+          }
+        });
+        return { renameReplaced: renameReplaced, sameTitle: sameTitle };
       }
       function visiblePrompts() {
         var deleted = deletedPromptKeys();
+        var sets = promptOverrideSets();
         var out = [];
+        var seenTitle = {};
         function include(p) {
           if (!p) return false;
-          if (replacedPromptTitles(p.id)[p.title]) return false;
+          if (sets.renameReplaced[p.title]) return false;
+          if (p.replaces !== p.title && sets.sameTitle[p.title]) return false;
           if (deleted[promptKey(p)]) return false;
+          if (seenTitle[p.title]) return false;
+          seenTitle[p.title] = true;
           return true;
         }
         PROMPTS_ADDED.forEach(function (p) { if (include(p)) out.push(p); });
@@ -1405,6 +1412,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
       function promptsForExport() {
         var out = [];
         var seen = {};
+        var seenTitle = {};
         var byTitle = {};
         PROMPTS_SHARED.concat(PROMPTS_ADDED).forEach(function (it) { if (it && it.id && it.replaces) byTitle[it.title] = it; });
         function rootReplaces(it) {
@@ -1417,18 +1425,22 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
           return r;
         }
         var deleted = deletedPromptKeys();
+        var sets = promptOverrideSets();
         function add(it) {
           if (!it || !it.id) return;
           if (seen[it.id]) return;
-          if (replacedPromptTitles(it.id)[it.title]) return;
+          if (sets.renameReplaced[it.title]) return;
+          if (it.replaces !== it.title && sets.sameTitle[it.title]) return;
           if (deleted[promptKey(it)]) return;
+          if (seenTitle[it.title]) return;
+          seenTitle[it.title] = true;
           seen[it.id] = true;
           var copy = Object.assign({}, it);
           if (copy.replaces) copy.replaces = rootReplaces(copy);
           out.push(copy);
         }
-        PROMPTS_SHARED.forEach(add);
         PROMPTS_ADDED.forEach(add);
+        PROMPTS_SHARED.forEach(add);
         return out;
       }
       function replaceExportLine(src, marker, json) {
