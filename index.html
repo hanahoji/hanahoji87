@@ -274,6 +274,7 @@
       .card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
       .copy-btn { background: var(--accent); color: var(--on-accent); padding: 6px 12px; }
       .del-btn { background: #fff; color: #e2547a; padding: 6px 12px; }
+      .neg-label { margin: 12px 0 6px; font-size: 13px; color: #c06a9a; }
       .close-btn { margin-top: 8px; min-height: 40px; color: #c06a9a; padding: 4px 8px 4px 0; }
 
       .empty { margin-top: 40px; text-align: center; }
@@ -686,7 +687,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
           }
         } else {
           var prompts = allPrompts().filter(function (i) {
-            return matches([i.title, i.prompt, i.genre, i.note]);
+            return matches([i.title, i.prompt, i.genre, i.note, i.negative || ""]);
           });
           if (IS_OWNER) {
             html += '<section class="prompt-add pixel-box soft-box-lg">' +
@@ -696,6 +697,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
               '<input id="prompt-add-title" type="text" placeholder="タイトル" maxlength="40" />' +
               '<input id="prompt-add-genre" type="text" placeholder="ジャンル（例：キャラ）" maxlength="20" value="キャラ" />' +
               '<textarea id="prompt-add-text" placeholder="プロンプト" rows="5"></textarea>' +
+              '<textarea id="prompt-add-negative" placeholder="ネガティブプロンプト（なくてもいいよ）" rows="3"></textarea>' +
               '<input id="prompt-add-note" type="text" placeholder="メモ（なくてもいいよ）" maxlength="60" />' +
               '<input id="prompt-add-file" type="file" accept="image/*" />' +
               '<p id="prompt-add-error" class="pw-error" hidden>タイトルとプロンプトを入れてね</p>' +
@@ -747,6 +749,11 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
                   if (item.prompt) {
                     html += '<div class="promptbox soft-prompt-box"><p>' + esc(item.prompt) + "</p></div>";
                   }
+                  if (item.negative) {
+                    html += '<p class="neg-label">ネガティブ</p>';
+                    html += '<div class="promptbox soft-prompt-box"><p>' + esc(item.negative) + "</p></div>";
+                    html += '<div class="card-actions"><button type="button" class="pixel-btn copy-btn" data-copy-neg="' + esc(item.title) + '">ネガティブをコピー</button></div>';
+                  }
                   html += '<div class="card-actions"><button type="button" class="pixel-btn copy-btn" data-copy="' + esc(item.title) + '">▶ コピー</button></div>';
                   if (IS_OWNER && PROMPTS_ADDED.some(function (p) { return p.id === item.id; })) {
                     html += '<div class="card-actions"><button type="button" class="pixel-btn del-btn" data-del="' + esc(item.id) + '">消す</button></div>';
@@ -783,6 +790,13 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
                 var t = btn.getAttribute("data-copy");
                 var item = allPrompts().filter(function (p) { return p.title === t; })[0];
                 if (item) copyText(item.prompt, "プロンプト");
+              });
+            });
+            body.querySelectorAll("[data-copy-neg]").forEach(function (btn) {
+              btn.addEventListener("click", function () {
+                var t = btn.getAttribute("data-copy-neg");
+                var item = allPrompts().filter(function (p) { return p.title === t; })[0];
+                if (item && item.negative) copyText(item.negative, "ネガティブ");
               });
             });
             body.querySelectorAll("[data-del]").forEach(function (btn) {
@@ -834,6 +848,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         var genreInput = document.getElementById("prompt-add-genre");
         var textInput = document.getElementById("prompt-add-text");
         var noteInput = document.getElementById("prompt-add-note");
+        var negativeInput = document.getElementById("prompt-add-negative");
         var fileInput = document.getElementById("prompt-add-file");
         var err = document.getElementById("prompt-add-error");
         var title = (titleInput.value || "").trim();
@@ -842,6 +857,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         err.hidden = true;
         var genre = (genreInput.value || "").trim() || "キャラ";
         var note = (noteInput.value || "").trim();
+        var negative = (negativeInput.value || "").trim();
         var color = ["pink", "mint", "sky", "peach", "lavender", "lemon"][PROMPTS_ADDED.length % 6];
         var baseTitle = title;
         var n = 2;
@@ -849,7 +865,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
           title = baseTitle + "（" + n + "）";
           n++;
         }
-        var item = { id: "p" + Date.now().toString(36) + Math.floor(Math.random() * 1000), added: true, title: title, genre: genre, color: color, note: note, image: "", prompt: prompt };
+        var item = { id: "p" + Date.now().toString(36) + Math.floor(Math.random() * 1000), added: true, title: title, genre: genre, color: color, note: note, negative: negative, image: "", prompt: prompt };
         function finish(image) {
           item.image = image || "";
           PROMPTS_ADDED.unshift(item);
@@ -858,7 +874,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
             showToast("保存できなかったよ（ブラウザの容量がいっぱいだよ）");
             return;
           }
-          titleInput.value = ""; textInput.value = ""; noteInput.value = ""; fileInput.value = "";
+          titleInput.value = ""; textInput.value = ""; negativeInput.value = ""; noteInput.value = ""; fileInput.value = "";
           document.getElementById("prompt-add-form").hidden = true;
           render();
           showToast("プロンプトを追加したよ");
