@@ -385,13 +385,17 @@
       .lightbox .room-edit input[type="text"]{width:100%;max-width:320px;box-sizing:border-box;padding:10px 14px;font-size:16px;border:3px solid #f3cfe3;border-radius:999px;background:#fff;color:#5b4a52;font-family:inherit;outline:none}
       .lightbox .room-edit input[type="text"]:focus{border-color:#f28bbd}
       [hidden]{display:none !important}
-      .chara-page { padding: 16px; min-width: 0; }
-      .chara-page .imgbtn { display: block; width: 100%; padding: 6px; border: 3px solid #f3cfe3; background: #fff; }
+      .chara-page { padding: 16px; min-width: 0; margin-top: 20px; }
+      .chara-page .imgbtn { display: block; width: 100%; padding: 6px; border: 3px solid var(--chara-line, #f3cfe3); background: #fff; margin-top: 16px; }
       .chara-page .imgbtn img { display: block; width: 100%; max-height: 480px; object-fit: contain; }
       .chara-page h2 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px; font-size: 24px; line-height: 32px; font-weight: 400; color: #7b5a94; }
       .chara-page h2 .t-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
       .chara-page h2 .heart { width: 32px; height: 32px; object-fit: contain; flex-shrink: 0; }
       .chara-page h2 .t { min-width: 0; overflow-wrap: break-word; font-size: 24px; line-height: 32px; }
+      .color-pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+      .color-pick .color-label { font-size: 14px; color: #a08a96; margin-right: 2px; }
+      .color-pick button { width: 30px; height: 30px; border-radius: 50%; border: 3px solid #f3cfe3; padding: 0; cursor: pointer; }
+      .color-pick button[aria-pressed="true"] { border-color: #f28bbd; box-shadow: 0 0 0 2px #f8c8da; }
     </style>
   </head>
   <body>
@@ -533,6 +537,10 @@
       var CARD_COLORS = {
         pink: "#fff5fa", lavender: "#f7f3ff", mint: "#f2fdf8",
         sky: "#f3faff", peach: "#fff8f2", lemon: "#fffdf0"
+      };
+      var FRAME_BORDERS = {
+        pink: "#f3cfe3", lavender: "#dccdf0", mint: "#bfe6d2",
+        sky: "#bdd9ef", peach: "#f2d5bd", lemon: "#ecdfae"
       };
       var PROMPTS = [
         {
@@ -1021,6 +1029,13 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
               '<textarea id="prompt-add-negative" placeholder="ネガティブプロンプト（なくてもいいよ）" rows="3"></textarea>' +
               '<input id="prompt-add-note" type="text" placeholder="メモ（なくてもいいよ）" maxlength="60" />' +
               '<textarea id="prompt-add-desc" placeholder="キャラの説明（なくてもいいよ）" rows="3"></textarea>' +
+              '<div class="color-pick" id="prompt-add-colors"><span class="color-label">枠の色</span>' +
+              '<button type="button" data-color="pink" style="background:#fff5fa;border-color:#f3cfe3" aria-label="ピンク"></button>' +
+              '<button type="button" data-color="lavender" style="background:#f7f3ff;border-color:#dccdf0" aria-label="ラベンダー"></button>' +
+              '<button type="button" data-color="mint" style="background:#f2fdf8;border-color:#bfe6d2" aria-label="ミント"></button>' +
+              '<button type="button" data-color="sky" style="background:#f3faff;border-color:#bdd9ef" aria-label="スカイ"></button>' +
+              '<button type="button" data-color="peach" style="background:#fff8f2;border-color:#f2d5bd" aria-label="ピーチ"></button>' +
+              '<button type="button" data-color="lemon" style="background:#fffdf0;border-color:#ecdfae" aria-label="レモン"></button></div>' +
               '<input id="prompt-add-file" type="file" accept="image/*" />' +
               '<p id="prompt-add-error" class="pw-error" hidden>タイトルとプロンプトを入れてね</p>' +
               '<div class="pw-btns"><button type="button" id="prompt-add-save">保存する</button>' +
@@ -1098,6 +1113,8 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
           var f = document.getElementById("prompt-add-form");
           if (f.hidden) {
             resetPromptEditState();
+            editingPromptColor = ["pink", "mint", "sky", "peach", "lavender", "lemon"][PROMPTS_ADDED.length % 6];
+            paintPromptColorSwatches();
             document.getElementById("prompt-add-title").value = "";
             document.getElementById("prompt-add-genre").value = "キャラ";
             document.getElementById("prompt-add-text").value = "";
@@ -1130,6 +1147,11 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         });
         var saveBtn = document.getElementById("prompt-add-save");
         if (saveBtn) saveBtn.addEventListener("click", savePrompt);
+        var colorWrap = document.getElementById("prompt-add-colors");
+        if (colorWrap) colorWrap.querySelectorAll("[data-color]").forEach(function (b) {
+          b.addEventListener("click", function () { setPromptColor(b.getAttribute("data-color")); });
+        });
+        paintPromptColorSwatches();
         var exportBtn = document.getElementById("prompt-export-btn");
         if (exportBtn) exportBtn.addEventListener("click", exportSiteHtml);
         var reorderBtn = document.getElementById("prompt-reorder-btn");
@@ -1259,6 +1281,17 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
       var editingPromptKey = null;
       var editingPromptImage = "";
       var editingPromptColor = "pink";
+      function paintPromptColorSwatches() {
+        var wrap = document.getElementById("prompt-add-colors");
+        if (!wrap) return;
+        wrap.querySelectorAll("[data-color]").forEach(function (b) {
+          b.setAttribute("aria-pressed", b.getAttribute("data-color") === editingPromptColor ? "true" : "false");
+        });
+      }
+      function setPromptColor(c) {
+        editingPromptColor = c;
+        paintPromptColorSwatches();
+      }
       function resetPromptEditState() {
         editingPromptId = null;
         editingPromptReplaces = null;
@@ -1291,6 +1324,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         if (saveBtn) saveBtn.textContent = "更新する";
         var sec = document.querySelector(".prompt-add");
         if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: "start" });
+        paintPromptColorSwatches();
       }
       function savePrompt() {
         var titleInput = document.getElementById("prompt-add-title");
@@ -1309,7 +1343,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         var note = (noteInput.value || "").trim();
         var desc = (descInput.value || "").trim();
         var negative = (negativeInput.value || "").trim();
-        var color = ["pink", "mint", "sky", "peach", "lavender", "lemon"][PROMPTS_ADDED.length % 6];
+        var color = editingPromptColor || "pink";
         var baseTitle = title;
         var n = 2;
         while (allPrompts().some(function (p) {
@@ -1343,6 +1377,7 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
               PROMPTS_ADDED[idx].note = note;
               PROMPTS_ADDED[idx].desc = desc;
               PROMPTS_ADDED[idx].image = image;
+              PROMPTS_ADDED[idx].color = editingPromptColor;
               if (!savePromptsAdded()) { showToast("保存できなかったよ（ブラウザの容量がいっぱいだよ）"); return; }
             }
             resetPromptEditState();
@@ -1784,7 +1819,9 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         var item = charaItem;
         if (!item) { el.innerHTML = ""; return; }
         var html = "";
-        html += '<section class="pixel-box soft-box-lg chara-page">';
+        var charaBg = (CARD_COLORS[item.color] || CARD_COLORS.pink);
+        var charaLine = (FRAME_BORDERS[item.color] || FRAME_BORDERS.pink);
+        html += '<section class="pixel-box soft-box-lg chara-page" style="background:' + charaBg + ';border-color:' + charaLine + ';--chara-line:' + charaLine + '">';
         html += '<div class="card-actions"><button type="button" id="chara-back" class="pixel-btn back-btn">◀ もどる</button></div>';
         if (item.image) {
           html += '<button type="button" class="imgbtn soft-frame" data-chara-img aria-label="「' + esc(item.title) + '」の画像を大きく見る">' +
