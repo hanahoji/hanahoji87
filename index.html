@@ -591,7 +591,10 @@
         entries.forEach(function (e) {
           if (!e) return;
           set[e] = true;
-          all.forEach(function (p) {
+          PROMPTS_SHARED.concat(PROMPTS).forEach(function (p) {
+            if (p && p.title === e) set[promptKey(p)] = true;
+          });
+          PROMPTS_ADDED.forEach(function (p) {
             if (p && p.title === e && p.replaces !== e) set[promptKey(p)] = true;
           });
         });
@@ -599,8 +602,15 @@
       }
       function promptsDeletedForExport() {
         var deleted = deletedPromptKeys();
+        var exported = promptsForExport();
         var handled = {};
-        PROMPTS_ADDED.concat(PROMPTS_SHARED).forEach(function (p) { if (p && p.replaces) handled["t:" + p.replaces] = true; });
+        exported.forEach(function (p) { if (p && p.replaces) handled["t:" + p.replaces] = true; });
+        PROMPTS_ADDED.concat(PROMPTS_SHARED, PROMPTS).forEach(function (p) {
+          if (p && p.id && deleted[p.id]) {
+            if (p.title) deleted["t:" + p.title] = true;
+            if (p.replaces && p.replaces !== p.title) deleted["t:" + p.replaces] = true;
+          }
+        });
         Object.keys(handled).forEach(function (k) { delete deleted[k]; });
         var keys = {};
         PROMPTS_ADDED.concat(PROMPTS_SHARED, PROMPTS).forEach(function (p) { if (p) keys[promptKey(p)] = true; });
@@ -694,7 +704,10 @@
         entries.forEach(function (e) {
           if (!e) return;
           set[e] = true;
-          all.forEach(function (l) {
+          LINKS_SHARED.concat(LINKS).forEach(function (l) {
+            if (l && l.title === e) set[linkKey(l)] = true;
+          });
+          LINKS_ADDED.forEach(function (l) {
             if (l && l.title === e && l.replaces !== e) set[linkKey(l)] = true;
           });
         });
@@ -732,8 +745,15 @@
       }
       function linksDeletedForExport() {
         var deleted = deletedLinkKeys();
+        var exported = linksForExport();
         var handled = {};
-        LINKS_ADDED.concat(LINKS_SHARED).forEach(function (l) { if (l && l.replaces) handled["t:" + l.replaces] = true; });
+        exported.forEach(function (l) { if (l && l.replaces) handled["t:" + l.replaces] = true; });
+        LINKS_ADDED.concat(LINKS_SHARED, LINKS).forEach(function (l) {
+          if (l && l.id && deleted[l.id]) {
+            if (l.title) deleted["t:" + l.title] = true;
+            if (l.replaces && l.replaces !== l.title) deleted["t:" + l.replaces] = true;
+          }
+        });
         Object.keys(handled).forEach(function (k) { delete deleted[k]; });
         var keys = {};
         LINKS_ADDED.concat(LINKS_SHARED, LINKS).forEach(function (l) { if (l) keys[linkKey(l)] = true; });
@@ -1237,8 +1257,14 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         }
         var deletedSet = deletedLinkKeys();
         var wasDeleted = !!(deletedSet["t:" + title] || deletedSet[title]);
+        var deletedTitleKeys = [];
+        if (!editingLinkId && !editingLinkReplaces) {
+          LINKS_ADDED.concat(LINKS_SHARED, LINKS).forEach(function (l) {
+            if (l && l.title === title && deletedSet[linkKey(l)]) { wasDeleted = true; deletedTitleKeys.push(linkKey(l)); }
+          });
+        }
         if (wasDeleted) {
-          linkDeleted = linkDeleted.filter(function (k) { return k !== "t:" + title && k !== title; });
+          linkDeleted = linkDeleted.filter(function (k) { return k !== "t:" + title && k !== title && deletedTitleKeys.indexOf(k) < 0; });
           saveLinkDeleted();
         }
         function clearForm() {
@@ -1363,8 +1389,14 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
           image = image || "";
           var deletedSet = deletedPromptKeys();
           var wasDeleted = !!(deletedSet["t:" + title] || deletedSet[title]);
+          var deletedTitleKeys = [];
+          if (!editingPromptId && !editingPromptReplaces) {
+            PROMPTS_ADDED.concat(PROMPTS_SHARED, PROMPTS).forEach(function (p) {
+              if (p && p.title === title && deletedSet[promptKey(p)]) { wasDeleted = true; deletedTitleKeys.push(promptKey(p)); }
+            });
+          }
           if (wasDeleted) {
-            promptDeleted = promptDeleted.filter(function (k) { return k !== "t:" + title && k !== title; });
+            promptDeleted = promptDeleted.filter(function (k) { return k !== "t:" + title && k !== title && deletedTitleKeys.indexOf(k) < 0; });
             savePromptDeleted();
           }
           if (editingPromptId) {
