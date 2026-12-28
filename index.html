@@ -397,6 +397,8 @@
       .color-pick .color-label { font-size: 14px; color: #a08a96; margin-right: 2px; }
       .color-pick button { width: 30px; height: 30px; border-radius: 50%; border: 3px solid #f3cfe3; padding: 0; cursor: pointer; }
       .color-pick button[aria-pressed="true"] { border-color: #f28bbd; box-shadow: 0 0 0 2px #f8c8da; }
+      /* 画像の長押し保存・右クリック保存をしにくくする */
+      img { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
     </style>
   </head>
   <body>
@@ -1957,6 +1959,30 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
       document.getElementById("pw-cancel").addEventListener("click", function () { document.getElementById("pw-overlay").hidden = true; });
       document.getElementById("pw-input").addEventListener("keydown", function (e) { if (e.key === "Enter") tryPassword(); });
       document.getElementById("back-btn").addEventListener("click", function () { setPage("main"); });
+
+      /* 画像の保存メニュー・ドラッグを止める（タップ操作はそのまま） */
+      document.addEventListener("contextmenu", function (e) {
+        if (e.target && e.target.closest && e.target.closest("img")) e.preventDefault();
+      });
+      document.addEventListener("dragstart", function (e) {
+        if (e.target && e.target.tagName === "IMG") e.preventDefault();
+      });
+      function markImgsNoDrag(root) {
+        var list = (root || document).querySelectorAll("img");
+        for (var i = 0; i < list.length; i++) list[i].draggable = false;
+      }
+      markImgsNoDrag(document);
+      new MutationObserver(function (muts) {
+        for (var i = 0; i < muts.length; i++) {
+          var nodes = muts[i].addedNodes;
+          for (var j = 0; j < nodes.length; j++) {
+            var n = nodes[j];
+            if (n.nodeType !== 1) continue;
+            if (n.tagName === "IMG") n.draggable = false;
+            else if (n.querySelectorAll) markImgsNoDrag(n);
+          }
+        }
+      }).observe(document.body, { childList: true, subtree: true });
 
       render();
 
