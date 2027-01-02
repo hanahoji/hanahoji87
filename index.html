@@ -244,7 +244,7 @@
       article.card .titlebtn .heart {
         width: 32px; height: 32px; object-fit: contain; flex-shrink: 0;
       }
-      article.card .titlebtn .t { min-width: 0; overflow-wrap: break-word; font-size: 24px; line-height: 32px; }
+      article.card .titlebtn .t { min-width: 0; white-space: nowrap; overflow: hidden; font-size: 24px; line-height: 32px; }
       article.card .titlebtn .chev { flex-shrink: 0; padding-top: 4px; color: #f28bbd; }
       .detail { margin-top: 8px; }
       .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -961,6 +961,18 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         return hay.join(" ").toLowerCase().indexOf(q) !== -1;
       }
 
+      // カードの名前を1行に収める：文字サイズを自動で小さくする（最小9px。一番長い「りんくんとらんくん」でも360pxのスマホで1行に収まるよ）
+      function fitCardTitles() {
+        document.querySelectorAll(".cards .card .t").forEach(function (el) {
+          var size = 24;
+          el.style.fontSize = size + "px";
+          while (size > 9 && el.scrollWidth > el.clientWidth) {
+            size -= 1;
+            el.style.fontSize = size + "px";
+          }
+        });
+      }
+
       function render() {
         var body = document.getElementById("body");
         var html = "";
@@ -1109,11 +1121,13 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
               });
             });
             wirePromptAdd();
+            fitCardTitles();
             return;
           }
         }
         body.innerHTML = html;
         wirePromptAdd();
+        fitCardTitles();
       }
 
       function wirePromptAdd() {
@@ -1464,6 +1478,12 @@ var STICKERS = {"01":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASsAAAEFCAYA
         query = e.target.value;
         render();
       });
+      var fitTimer = null;
+      window.addEventListener("resize", function () {
+        if (fitTimer) clearTimeout(fitTimer);
+        fitTimer = setTimeout(fitCardTitles, 100);
+      });
+      if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fitCardTitles); }
 
       var lightbox = document.getElementById("lightbox");
       var lightboxFrameIndex = -1;
